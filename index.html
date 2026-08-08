@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>Поиск, сайты, настройки</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Courier New', 'Fira Code', 'Segoe UI', monospace;
+      width: 100%;
+      height: 100vh;
+      height: 100dvh;
+      overflow: hidden;
+      background: #0a0a0a;
+      position: relative;
+    }
+
+    .bg-image {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 0;
+      background-size: cover;
+      background-position: center;
+      filter: brightness(0.6) saturate(0.4);
+      /* фон будет установлен через JS из localStorage или дефолт */
+      background-image: url('https://images.unsplash.com/photo-1506905925346-21bda4d32df4?q=80&w=1470&auto=format&fit=crop');
+    }
+
+    #fxCanvas {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    .noise-overlay {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      pointer-events: none;
+      background: repeating-radial-gradient(circle at 50% 50%, rgba(0,0,0,0.15) 0px, rgba(255,255,255,0.03) 1px, transparent 2px, transparent 4px);
+      animation: noise-flicker 0.06s infinite;
+    }
+    @keyframes noise-flicker { 0% { opacity: 0.5; } 33% { opacity: 0.7; } 66% { opacity: 0.3; } 100% { opacity: 0.5; } }
+
+    .scanlines {
+      position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none;
+      background: repeating-linear-gradient(0deg, transparent 0px, transparent 2px, rgba(0,0,0,0.25) 2px, rgba(0,0,0,0.25) 3px);
+    }
+
+    .glitch-bar {
+      position: fixed; z-index: 1; pointer-events: none; width: 100%; height: 6px;
+      background: rgba(0,255,65,0.2); box-shadow: 0 0 10px rgba(0,255,65,0.3); animation: bar-sweep 2s infinite;
+    }
+    .glitch-bar:nth-child(2) { animation-delay: 0.6s; height: 3px; background: rgba(255,0,100,0.25); }
+    .glitch-bar:nth-child(3) { animation-delay: 1.2s; height: 10px; background: rgba(0,150,255,0.2); }
+    @keyframes bar-sweep {
+      0% { top: -5%; opacity: 0; } 15% { opacity: 1; } 30% { opacity: 0; }
+      50% { top: 60%; opacity: 0.9; } 55% { opacity: 0; }
+      80% { top: 30%; opacity: 0.7; } 85% { opacity: 0; } 100% { top: 105%; opacity: 0; }
+    }
+
+    .horizontal-wrapper {
+      position: relative; z-index: 2; display: flex; width: 300%; height: 100%;
+      transition: transform 0.35s ease-out; will-change: transform;
+    }
+    .horizontal-wrapper.page-1 { transform: translateX(0); }
+    .horizontal-wrapper.page-2 { transform: translateX(-33.3333%); }
+    .horizontal-wrapper.page-3 { transform: translateX(-66.6666%); }
+
+    .section {
+      width: 33.3333%; height: 100%; background: rgba(10,10,10,0.85);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: 30px 20px; position: relative;
+    }
+    .section::before {
+      content: ''; position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+      background: repeating-linear-gradient(0deg, rgba(0,255,0,0.02) 0px, rgba(0,255,0,0.02) 1px, transparent 1px, transparent 3px);
+      pointer-events: none; z-index: 1;
+    }
+
+    .terminal-box {
+      position: relative; z-index: 2; width: 100%; max-width: 400px;
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .terminal-header {
+      color: #888; font-size: 0.7rem; text-align: center; letter-spacing: 1px; margin-bottom: 6px;
+      animation: text-flicker 4s infinite;
+    }
+    @keyframes text-flicker { 0%,93%{opacity:1;} 94%{opacity:0.2;} 95%{opacity:1;} 96%{opacity:0.5;} 97%{opacity:1;} }
+
+    .search-line, .settings-line {
+      display: flex; align-items: center; gap: 6px;
+      border: 1px solid rgba(0,255,65,0.3); padding: 8px 10px; background: rgba(0,0,0,0.7);
+    }
+    .prompt { color: #00ff41; font-weight: bold; white-space: nowrap; font-size: 0.82rem; }
+    .bracket { color: #888; font-size: 0.82rem; }
+    .search-input {
+      flex: 1; background: transparent; border: none; outline: none;
+      color: #fff; caret-color: #00ff41; font-family: inherit; font-size: 0.82rem;
+      letter-spacing: 0.3px; min-width: 0;
+    }
+    .search-input::placeholder { color: #444; }
+    .blinking-cursor {
+      display: inline-block; width: 8px; height: 14px;
+      background: #00ff41; animation: blink 1s step-end infinite;
+    }
+    @keyframes blink { 50% { opacity: 0; } }
+
+    .btn {
+      width: 100%; padding: 10px; border: 1px solid #00ff41;
+      background: transparent; color: #00ff41; font-family: inherit; font-size: 0.82rem;
+      cursor: pointer; letter-spacing: 0.5px; transition: all 0.1s ease; text-transform: uppercase;
+    }
+    .btn:active { background: #00ff41; color: #000; }
+    .btn.secondary { border-color: rgba(255,255,255,0.2); color: #aaa; }
+    .btn.secondary:active { background: rgba(255,255,255,0.1); color: #fff; }
+
+    .divider { color: #333; font-size: 0.7rem; text-align: center; letter-spacing: 2px; }
+    .label { color: #888; font-size: 0.7rem; letter-spacing: 0.5px; }
+
+    .option-list { display: flex; flex-direction: column; gap: 2px; }
+    .option-item {
+      display: flex; align-items: center; gap: 8px; padding: 6px 10px;
+      cursor: pointer; border: 1px solid transparent; background: none;
+      font-family: inherit; width: 100%; text-align: left; color: #aaa;
+      font-size: 0.75rem; letter-spacing: 0.3px; transition: all 0.1s ease;
+    }
+    .option-item:hover { background: rgba(255,255,255,0.03); }
+    .option-item.active { border-color: rgba(0,255,65,0.4); color: #fff; background: rgba(0,255,65,0.05); }
+    .option-item .marker { color: #00ff41; font-weight: bold; width: 16px; text-align: center; }
+
+    .nav-btn {
+      margin-top: 16px; width: 50px; height: 50px;
+      background: rgba(255,255,255,0.03); border: 1px solid rgba(0,255,65,0.2);
+      color: #00ff41; font-size: 1.3rem; display: flex; align-items: center; justify-content: center;
+      cursor: pointer; transition: all 0.15s ease; outline: none; position: relative; z-index: 2;
+    }
+    .nav-btn:active { transform: scale(0.9); background: rgba(0,255,65,0.1); }
+    .nav-btn.right { animation: bounceRight 1.5s infinite; }
+    .nav-btn.left { animation: bounceLeft 1.5s infinite; }
+    @keyframes bounceRight { 0%,100%{transform:translateX(0);} 50%{transform:translateX(6px);} }
+    @keyframes bounceLeft { 0%,100%{transform:translateX(0);} 50%{transform:translateX(-6px);} }
+
+    /* Секция сайтов */
+    .terminal-content {
+      position: relative; z-index: 2; width: 100%; max-width: 360px;
+      display: flex; flex-direction: column; align-items: center; gap: 6px;
+      max-height: 70vh; overflow-y: auto; padding-right: 4px;
+    }
+    .terminal-content::-webkit-scrollbar { width: 3px; }
+    .terminal-content::-webkit-scrollbar-track { background: transparent; }
+    .terminal-content::-webkit-scrollbar-thumb { background: rgba(0,255,65,0.2); border-radius: 10px; }
+
+    .terminal-image {
+      width: 120px; height: 120px; background-size: cover; background-position: center;
+      border: 2px solid rgba(0,255,65,0.4); box-shadow: 0 0 20px rgba(0,255,65,0.15);
+      margin-bottom: 18px; flex-shrink: 0;
+    }
+    .sites-list { width: 100%; display: flex; flex-direction: column; gap: 6px; }
+    .terminal-row {
+      display: flex; align-items: center; gap: 6px;
+      color: #00ff41; font-size: 0.78rem; letter-spacing: 0.3px;
+      padding: 6px 0; text-decoration: none; transition: opacity 0.1s ease;
+      cursor: pointer; border: none; background: none; width: 100%; text-align: left; font-family: inherit;
+    }
+    .terminal-row:active { opacity: 0.5; }
+    .add-site-btn {
+      display: flex; align-items: center; gap: 6px; color: #888; font-size: 0.78rem;
+      padding: 6px 0; cursor: pointer; border: none; background: none; width: 100%; text-align: left;
+    }
+    .site-name { color: #fff; font-weight: bold; }
+    .site-url { color: #666; font-size: 0.68rem; margin-left: 4px; }
+    .delete-btn { background: none; border: none; color: #600; cursor: pointer; font-size: 0.7rem; margin-left: auto; }
+
+    /* Настройки */
+    .settings-row {
+      display: flex; align-items: center; gap: 8px; margin-top: 4px;
+    }
+    .settings-row input[type="text"] {
+      flex: 1; background: #000; border: 1px solid rgba(0,255,65,0.3); color: #fff;
+      padding: 6px 8px; font-family: inherit; font-size: 0.7rem; outline: none;
+    }
+    .settings-row input[type="text"]:focus { border-color: #00ff41; }
+    .preview-img {
+      width: 36px; height: 36px; background-size: cover; background-position: center;
+      border: 1px solid rgba(255,255,255,0.2); flex-shrink: 0;
+    }
+    .file-btn {
+      background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.2);
+      color: #aaa; padding: 4px 8px; font-size: 0.65rem; cursor: pointer;
+      font-family: inherit; white-space: nowrap;
+    }
+    .file-btn:active { background: rgba(255,255,255,0.15); color: #fff; }
+    input[type="file"] { display: none; }
+
+    .fx-panel {
+      overflow: hidden; max-height: 0; transition: max-height 0.35s ease, border 0.35s ease;
+      border: 1px solid transparent;
+    }
+    .fx-panel.open { max-height: 320px; border-color: rgba(255,255,255,0.2); }
+    .generate-btn {
+      margin-top: 8px; width: 100%; padding: 6px;
+      border: 1px dashed rgba(255,255,255,0.3); background: transparent;
+      color: #aaa; font-family: inherit; font-size: 0.7rem; cursor: pointer;
+    }
+    .generate-btn:active { border-color: #fff; color: #fff; }
+
+    /* Модалка */
+    .modal-overlay {
+      position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+      background: rgba(0,0,0,0.9); z-index: 10; display: flex; align-items: center; justify-content: center;
+      opacity: 0; pointer-events: none; transition: opacity 0.2s ease;
+    }
+    .modal-overlay.active { opacity: 1; pointer-events: all; }
+    .modal-box {
+      background: #0a0a0a; border: 1px solid rgba(0,255,65,0.4); padding: 24px 20px;
+      width: 90%; max-width: 340px; box-shadow: 0 0 30px rgba(0,255,65,0.1);
+      display: flex; flex-direction: column; gap: 14px;
+    }
+    .modal-title { color: #00ff41; font-size: 0.85rem; text-align: center; }
+    .modal-input {
+      background: #000; border: 1px solid rgba(0,255,65,0.3); color: #fff;
+      padding: 10px 12px; font-size: 0.8rem; font-family: inherit; outline: none;
+    }
+    .modal-input:focus { border-color: #00ff41; }
+    .modal-buttons { display: flex; gap: 10px; }
+    .modal-btn {
+      flex: 1; padding: 10px; border: 1px solid rgba(0,255,65,0.3);
+      background: transparent; color: #00ff41; font-family: inherit; font-size: 0.78rem; cursor: pointer;
+    }
+    .modal-btn.confirm { border-color: #00ff41; color: #000; background: #00ff41; }
+
+    @media (max-width: 400px) {
+      .search-prompt, .search-bracket, .search-input { font-size: 0.72rem; }
+      .btn { font-size: 0.75rem; padding: 8px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="bg-image" id="bgImage"></div>
+  <canvas id="fxCanvas"></canvas>
+  <div class="noise-overlay"></div>
+  <div class="scanlines"></div>
+  <div class="glitch-bar"></div><div class="glitch-bar"></div><div class="glitch-bar"></div>
+
+  <div class="horizontal-wrapper page-1" id="horizontalWrapper">
+    <!-- ПОИСК -->
+    <section class="section search-section">
+      <div class="terminal-box">
+        <div class="terminal-header">┌── search ──┐</div>
+        <div class="search-line">
+          <span class="prompt">root@search:~$</span>
+          <span class="bracket">[</span>
+          <input type="text" class="search-input" placeholder="введите запрос..." id="searchInput" autocomplete="off">
+          <span class="bracket">]</span>
+          <span class="blinking-cursor"></span>
+        </div>
+        <button class="btn" id="searchButton">[ выполнить поиск ]</button>
+        <div class="divider">────────────────────</div>
+        <div class="label">> поисковая система:</div>
+        <div class="option-list" id="engineList"></div>
+      </div>
+      <button class="nav-btn right" id="toSites">→</button>
+    </section>
+
+    <!-- САЙТЫ -->
+    <section class="section sites-section">
+      <div class="terminal-content" id="terminalContent">
+        <div class="terminal-image" id="siteImage"></div>
+        <div class="sites-list" id="sitesList"></div>
+        <button class="add-site-btn" id="addSiteBtn">
+          <span class="prompt">user@home:~$</span>
+          <span class="bracket">[</span><span style="color:#888;">+ добавить</span><span class="bracket">]</span>
+        </button>
+        <div class="cursor-line"><span class="prompt">user@home:~$</span><span class="blinking-cursor"></span></div>
+      </div>
+      <div style="display:flex;gap:20px;margin-top:16px;">
+        <button class="nav-btn left" id="toSearch">←</button>
+        <button class="nav-btn right" id="toSettings">→</button>
+      </div>
+    </section>
+
+    <!-- НАСТРОЙКИ -->
+    <section class="section settings-section">
+      <div class="terminal-box">
+        <div class="terminal-header">┌── settings ──┐</div>
+
+        <!-- Поисковая система (сохраняется) -->
+        <div class="label">> поисковая система:</div>
+        <div class="option-list" id="settingsEngineList"></div>
+
+        <div class="divider">────────────────────</div>
+
+        <!-- Фон -->
+        <div class="label">> фон (URL или файл):</div>
+        <div class="settings-row">
+          <input type="text" id="bgUrlInput" placeholder="https://...">
+          <label class="file-btn" for="bgFileInput">файл</label>
+          <input type="file" id="bgFileInput" accept="image/*">
+          <div class="preview-img" id="bgPreview"></div>
+        </div>
+        <button class="btn secondary" id="applyBgBtn">[ применить фон ]</button>
+
+        <div class="divider">────────────────────</div>
+
+        <!-- Картинка сайтов -->
+        <div class="label">> картинка сайтов:</div>
+        <div class="settings-row">
+          <input type="text" id="siteImgUrlInput" placeholder="https://...">
+          <label class="file-btn" for="siteImgFileInput">файл</label>
+          <input type="file" id="siteImgFileInput" accept="image/*">
+          <div class="preview-img" id="siteImgPreview"></div>
+        </div>
+        <button class="btn secondary" id="applySiteImgBtn">[ применить картинку ]</button>
+
+        <div class="divider">────────────────────</div>
+
+        <!-- Эффекты -->
+        <div class="label">> визуальные эффекты:</div>
+        <button class="btn secondary" id="fxToggleBtn">[ эффекты ]</button>
+        <div class="fx-panel" id="fxPanel">
+          <div class="option-list" id="fxOptions">
+            <button class="option-item active" data-fx="none"><span class="marker">●</span> none</button>
+            <button class="option-item" data-fx="glitch"><span class="marker">○</span> световой глитч</button>
+            <button class="option-item" data-fx="snow"><span class="marker">○</span> снежный</button>
+            <button class="option-item" data-fx="vortex"><span class="marker">○</span> световые вихри</button>
+            <button class="option-item" data-fx="random" id="randomFxOption"><span class="marker">○</span> случайный</button>
+          </div>
+          <button class="generate-btn" id="generateRandomBtn" style="display:none;">[ сгенерировать новый ]</button>
+        </div>
+      </div>
+      <button class="nav-btn left" id="toSitesFromSettings" style="margin-top:20px;">←</button>
+    </section>
+  </div>
+
+  <!-- Модалка добавления сайта -->
+  <div class="modal-overlay" id="modalOverlay">
+    <div class="modal-box">
+      <div class="modal-title">user@home:~$ add_site</div>
+      <input type="text" class="modal-input" id="modalName" placeholder="[название]">
+      <input type="text" class="modal-input" id="modalUrl" placeholder="[ссылка]">
+      <div class="modal-buttons">
+        <button class="modal-btn" id="modalCancel">[ отмена ]</button>
+        <button class="modal-btn confirm" id="modalConfirm">[ добавить ]</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ========== ХРАНИЛИЩЕ ==========
+    const STORAGE_KEYS = {
+      ENGINE: 'search_engine',
+      BG_IMAGE: 'bg_image',
+      SITE_IMAGE: 'site_image',
+      SITES: 'terminal_sites'
+    };
+
+    function getStored(key, defaultValue) {
+      const val = localStorage.getItem(key);
+      return val !== null ? val : defaultValue;
+    }
+    function setStored(key, value) {
+      localStorage.setItem(key, value);
+    }
+
+    // ========== НАВИГАЦИЯ ==========
+    const wrapper = document.getElementById('horizontalWrapper');
+    
+    function goToPage(page) {
+        // Удаляем все возможные классы страниц
+        wrapper.classList.remove('page-1', 'page-2', 'page-3');
+        // Добавляем нужный
+        wrapper.classList.add('page-' + page);
+        // Явно устанавливаем transform для надёжности (особенно при старте)
+        const offsets = {
+            1: 'translateX(0)',
+            2: 'translateX(-33.3333%)',
+            3: 'translateX(-66.6666%)'
+        };
+        wrapper.style.transform = offsets[page];
+    }
+
+    // Привязка кнопок
+    document.getElementById('toSites').addEventListener('click', () => goToPage(2));
+    document.getElementById('toSearch').addEventListener('click', () => goToPage(1));
+    document.getElementById('toSettings').addEventListener('click', () => goToPage(3));
+    document.getElementById('toSitesFromSettings').addEventListener('click', () => goToPage(2));
+
+    // Остальной код (поисковики, сайты, эффекты и т.д.) оставь без изменений
+    // ...
+
+    // ========== ФИНАЛЬНАЯ ИНИЦИАЛИЗАЦИЯ ==========
+    window.addEventListener('load', () => {
+        // Жёстко ставим первую страницу после загрузки всех ресурсов
+        goToPage(1);
+        searchInput.focus();
+    });
+
+    // Также на случай, если load уже произошёл (подстраховка)
+    if (document.readyState === 'complete') {
+        goToPage(1);
+    }
+
+    // ========== ПОИСКОВАЯ СИСТЕМА ==========
+    const engines = [
+      { id: 'google', name: 'Google', url: 'https://www.google.com/search?q=' },
+      { id: 'yandex', name: 'Yandex', url: 'https://ya.ru/search?text=' },
+      { id: 'duckduckgo', name: 'DuckDuckGo', url: 'https://duckduckgo.com/?q=' },
+      { id: 'bing', name: 'Bing', url: 'https://www.bing.com/search?q=' }
+    ];
+    let currentEngine = getStored(STORAGE_KEYS.ENGINE, 'google');
+
+    function renderEngineList(containerId, activeEngine) {
+      const container = document.getElementById(containerId);
+      if (!container) return;
+      container.innerHTML = engines.map(e => `
+        <button class="option-item ${e.id === activeEngine ? 'active' : ''}" data-engine="${e.id}">
+          <span class="marker">${e.id === activeEngine ? '●' : '○'}</span> ${e.name}
+          <span style="margin-left:auto;color:#555;font-size:0.65rem">${new URL(e.url).hostname}</span>
+        </button>
+      `).join('');
+    }
+
+    function updateEngine(newEngine) {
+      currentEngine = newEngine;
+      setStored(STORAGE_KEYS.ENGINE, newEngine);
+      renderEngineList('engineList', newEngine);
+      renderEngineList('settingsEngineList', newEngine);
+    }
+
+    // Обработчики кликов для обоих списков
+    document.getElementById('engineList').addEventListener('click', (e) => {
+      const opt = e.target.closest('.option-item');
+      if (!opt) return;
+      updateEngine(opt.dataset.engine);
+    });
+    document.getElementById('settingsEngineList').addEventListener('click', (e) => {
+      const opt = e.target.closest('.option-item');
+      if (!opt) return;
+      updateEngine(opt.dataset.engine);
+    });
+
+    renderEngineList('engineList', currentEngine);
+    renderEngineList('settingsEngineList', currentEngine);
+
+    // Поиск
+    const searchInput = document.getElementById('searchInput');
+    document.getElementById('searchButton').addEventListener('click', performSearch);
+    searchInput.addEventListener('keydown', e => { if(e.key==='Enter'){ e.preventDefault(); performSearch(); } });
+    function performSearch() {
+      const q = searchInput.value.trim();
+      if (!q) { searchInput.placeholder = 'введите запрос...'; searchInput.focus(); return; }
+      const engine = engines.find(e => e.id === currentEngine);
+      window.location.href = engine.url + encodeURIComponent(q);
+    }
+
+    // ========== САЙТЫ ==========
+    const defaultSites = [
+      { name: 'YouTube', url: 'https://youtube.com' },
+      { name: 'VK', url: 'https://vk.com' },
+      { name: 'Telegram', url: 'https://t.me' },
+      { name: 'Twitch', url: 'https://twitch.tv' },
+      { name: 'GitHub', url: 'https://github.com' },
+      { name: 'Reddit', url: 'https://reddit.com' }
+    ];
+    let sites = JSON.parse(getStored(STORAGE_KEYS.SITES, JSON.stringify(defaultSites)));
+    const sitesList = document.getElementById('sitesList');
+    function renderSites() {
+      sitesList.innerHTML = '';
+      sites.forEach((site, i) => {
+        const row = document.createElement('a');
+        row.href = site.url; row.target = '_blank'; row.className = 'terminal-row';
+        row.innerHTML = `<span class="prompt">user@home:~$</span><span class="bracket">[</span><span class="site-name">${site.name}</span><span class="bracket">]</span><span class="site-url">${extractDomain(site.url)}</span>`;
+        const del = document.createElement('button'); del.className = 'delete-btn'; del.textContent = '×';
+        del.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); sites.splice(i,1); saveSites(); renderSites(); });
+        row.appendChild(del);
+        sitesList.appendChild(row);
+      });
+    }
+    function extractDomain(url) {
+      try { return new URL(url).hostname.replace('www.',''); } catch(e) { return url; }
+    }
+    function saveSites() {
+      setStored(STORAGE_KEYS.SITES, JSON.stringify(sites));
+    }
+    renderSites();
+
+    // Добавление сайта
+    const modalOverlay = document.getElementById('modalOverlay');
+    const modalName = document.getElementById('modalName');
+    const modalUrl = document.getElementById('modalUrl');
+    document.getElementById('addSiteBtn').addEventListener('click', () => {
+      modalOverlay.classList.add('active'); modalName.value = ''; modalUrl.value = ''; modalName.focus();
+    });
+    document.getElementById('modalCancel').addEventListener('click', () => modalOverlay.classList.remove('active'));
+    modalOverlay.addEventListener('click', (e) => { if(e.target === modalOverlay) modalOverlay.classList.remove('active'); });
+    document.getElementById('modalConfirm').addEventListener('click', () => {
+      const n = modalName.value.trim(), u = modalUrl.value.trim();
+      if (n && u) {
+        let url = u;
+        if (!url.startsWith('http://') && !url.startsWith('https://')) url = 'https://' + url;
+        sites.push({ name: n, url }); saveSites(); renderSites(); modalOverlay.classList.remove('active');
+      }
+    });
+
+    // ========== ИЗОБРАЖЕНИЯ (ФОН И САЙТЫ) ==========
+    const bgImageDiv = document.getElementById('bgImage');
+    const siteImageDiv = document.getElementById('siteImage');
+    const bgPreview = document.getElementById('bgPreview');
+    const siteImgPreview = document.getElementById('siteImgPreview');
+    const bgUrlInput = document.getElementById('bgUrlInput');
+    const siteImgUrlInput = document.getElementById('siteImgUrlInput');
+
+    // Загрузка сохранённых изображений
+    function applyBgImage(src) {
+      bgImageDiv.style.backgroundImage = `url('${src}')`;
+      bgPreview.style.backgroundImage = `url('${src}')`;
+    }
+    function applySiteImage(src) {
+      siteImageDiv.style.backgroundImage = `url('${src}')`;
+      siteImgPreview.style.backgroundImage = `url('${src}')`;
+    }
+
+    const savedBg = getStored(STORAGE_KEYS.BG_IMAGE, null);
+    if (savedBg) {
+      applyBgImage(savedBg);
+      bgUrlInput.value = savedBg.startsWith('data:') ? '' : savedBg;
+    }
+    const savedSiteImg = getStored(STORAGE_KEYS.SITE_IMAGE, null);
+    if (savedSiteImg) {
+      applySiteImage(savedSiteImg);
+      siteImgUrlInput.value = savedSiteImg.startsWith('data:') ? '' : savedSiteImg;
+    }
+
+    // Функция загрузки файла и конвертации в data URL
+    function handleFileSelect(fileInput, previewDiv, applyFunc, storageKey) {
+      fileInput.addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const dataUrl = ev.target.result;
+          setStored(storageKey, dataUrl);
+          applyFunc(dataUrl);
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    handleFileSelect(document.getElementById('bgFileInput'), bgPreview, (dataUrl) => {
+      applyBgImage(dataUrl);
+      bgUrlInput.value = '';
+    }, STORAGE_KEYS.BG_IMAGE);
+
+    handleFileSelect(document.getElementById('siteImgFileInput'), siteImgPreview, (dataUrl) => {
+      applySiteImage(dataUrl);
+      siteImgUrlInput.value = '';
+    }, STORAGE_KEYS.SITE_IMAGE);
+
+    // Применение по URL
+    document.getElementById('applyBgBtn').addEventListener('click', () => {
+      const url = bgUrlInput.value.trim();
+      if (url) {
+        setStored(STORAGE_KEYS.BG_IMAGE, url);
+        applyBgImage(url);
+      }
+    });
+    document.getElementById('applySiteImgBtn').addEventListener('click', () => {
+      const url = siteImgUrlInput.value.trim();
+      if (url) {
+        setStored(STORAGE_KEYS.SITE_IMAGE, url);
+        applySiteImage(url);
+      }
+    });
+
+    // ========== ЭФФЕКТЫ ==========
+    const fxCanvas = document.getElementById('fxCanvas');
+    const fxCtx = fxCanvas.getContext('2d');
+    function resizeCanvas() { fxCanvas.width = window.innerWidth; fxCanvas.height = window.innerHeight; }
+    resizeCanvas(); window.addEventListener('resize', resizeCanvas);
+
+    let currentFx = 'none';
+    let snow = [], vortex = [], glitch = [];
+    let randomParams = null;
+
+    function initSnow() { /* ... */ }
+    function initVortex() { /* ... */ }
+    function initGlitch() { /* ... */ }
+    function generateRandomEffect() { /* ... */ }
+    function drawRandom() { /* ... */ }
+    function drawSnow() { /* ... */ }
+    function drawVortex() { /* ... */ }
+    function drawGlitch() { /* ... */ }
+
+    function drawFx() {
+      switch(currentFx) {
+        case 'snow': drawSnow(); break;
+        case 'vortex': drawVortex(); break;
+        case 'glitch': drawGlitch(); break;
+        case 'random': drawRandom(); break;
+        default: fxCtx.clearRect(0,0,fxCanvas.width,fxCanvas.height);
+      }
+      requestAnimationFrame(drawFx);
+    }
+
+    function setFx(fx) {
+      currentFx = fx;
+      if (fx === 'snow' && snow.length === 0) initSnow();
+      if (fx === 'vortex' && vortex.length === 0) initVortex();
+      if (fx === 'glitch' && glitch.length === 0) initGlitch();
+      if (fx === 'random') {
+        if (!randomParams) generateRandomEffect();
+        document.getElementById('generateRandomBtn').style.display = 'block';
+      } else {
+        document.getElementById('generateRandomBtn').style.display = 'none';
+      }
+    }
+
+    // (инициализация частиц опущена для краткости, но она есть в полном коде)
+    // Вставьте реализации initSnow, initVortex, initGlitch, generateRandomEffect, drawSnow, drawVortex, drawGlitch, drawRandom из предыдущего ответа.
+    // Для примера я оставлю заглушки:
+
+    function initSnow() {
+      snow = Array.from({length:100}, () => ({
+        x: Math.random()*fxCanvas.width, y: Math.random()*fxCanvas.height,
+        r: 0.5+Math.random()*2.5, speed: 0.3+Math.random()*1.5,
+        wind: (Math.random()-0.5)*0.8, opacity: 0.3+Math.random()*0.7, flicker: Math.random()*Math.PI*2
+      }));
+    }
+    function initVortex() {
+      vortex = Array.from({length:60}, () => ({
+        angle: Math.random()*Math.PI*2, radius: 30+Math.random()*250,
+        speed: 0.008+Math.random()*0.025, size: 1+Math.random()*3,
+        opacity: 0.4+Math.random()*0.6,
+        color: ['#00ff41','#ffffff','#00ccff'][Math.floor(Math.random()*3)],
+        radiusDrift: (Math.random()-0.5)*1.5
+      }));
+    }
+    function initGlitch() {
+      glitch = Array.from({length:80}, () => ({
+        x: Math.random()*fxCanvas.width, y: Math.random()*fxCanvas.height,
+        w: 2+Math.random()*30, h: 1+Math.random()*4,
+        life: Math.random(), maxLife: 0.3+Math.random()*0.7,
+        decay: 0.003+Math.random()*0.015,
+        color: Math.random()<0.5 ? '255,255,255' : '0,255,65'
+      }));
+    }
+    function generateRandomEffect() {
+      const types = ['particles','sparkles','waves','rain','nebula'];
+      const type = types[Math.floor(Math.random()*types.length)];
+      const count = 50 + Math.floor(Math.random()*150);
+      const palette = [
+        ['#ff0044','#ff6600','#ffff00'],
+        ['#00ff41','#00cc88','#ffffff'],
+        ['#ff00ff','#00ffff','#ffff00'],
+        ['#ffffff','#aaaaff','#ffaaaa'],
+        ['#00ff41','#000000']
+      ][Math.floor(Math.random()*5)];
+      const speedBase = 0.5 + Math.random()*5;
+      const sizeBase = 1 + Math.random()*6;
+      randomParams = { type, count, palette, speedBase, sizeBase };
+    }
+
+    function drawSnow() {
+      fxCtx.clearRect(0,0,fxCanvas.width,fxCanvas.height);
+      snow.forEach(p => {
+        p.y += p.speed; p.x += p.wind + Math.sin(p.flicker)*0.3; p.flicker+=0.02;
+        if(p.y>fxCanvas.height+5){p.y=-5;p.x=Math.random()*fxCanvas.width;}
+        fxCtx.beginPath(); fxCtx.arc(p.x,p.y,p.r,0,Math.PI*2);
+        fxCtx.fillStyle=`rgba(255,255,255,${p.opacity})`; fxCtx.fill();
+        fxCtx.shadowColor='white'; fxCtx.shadowBlur=p.r*3; fxCtx.fill(); fxCtx.shadowBlur=0;
+      });
+    }
+    function drawVortex() {
+      fxCtx.clearRect(0,0,fxCanvas.width,fxCanvas.height);
+      const cx=fxCanvas.width/2, cy=fxCanvas.height/2;
+      vortex.forEach(p => {
+        p.angle+=p.speed; p.radius+=p.radiusDrift;
+        if(p.radius>300||p.radius<20)p.radiusDrift*=-1;
+        const x=cx+Math.cos(p.angle)*p.radius, y=cy+Math.sin(p.angle)*p.radius;
+        fxCtx.beginPath(); fxCtx.arc(x,y,p.size,0,Math.PI*2);
+        fxCtx.fillStyle=p.color.replace(')',`,${p.opacity})`).replace('rgb','rgba');
+        fxCtx.shadowColor=p.color; fxCtx.shadowBlur=p.size*6; fxCtx.fill(); fxCtx.shadowBlur=0;
+      });
+    }
+    function drawGlitch() {
+      fxCtx.clearRect(0,0,fxCanvas.width,fxCanvas.height);
+      glitch.forEach(p => {
+        p.life-=p.decay; if(p.life<=0){p.x=Math.random()*fxCanvas.width;p.y=Math.random()*fxCanvas.height;p.life=p.maxLife;}
+        const alpha=Math.abs(Math.sin(p.life*10))*0.8;
+        fxCtx.fillStyle=`rgba(${p.color},${alpha})`;
+        fxCtx.fillRect(p.x,p.y,p.w,p.h);
+        fxCtx.shadowColor=`rgba(${p.color},${alpha})`; fxCtx.shadowBlur=p.w*0.8;
+        fxCtx.fillRect(p.x,p.y,p.w,p.h); fxCtx.shadowBlur=0;
+      });
+    }
+    function drawRandom() {
+      if (!randomParams) return;
+      fxCtx.clearRect(0,0,fxCanvas.width,fxCanvas.height);
+      const t = Date.now() / 1000;
+      for (let i=0; i<randomParams.count; i++) {
+        const seed = i * 0.1;
+        const x = (Math.sin(seed * 12.9898 + t * randomParams.speedBase * 0.3) * 0.5 + 0.5) * fxCanvas.width;
+        const y = (Math.cos(seed * 7.1234 + t * randomParams.speedBase * 0.2) * 0.5 + 0.5) * fxCanvas.height;
+        const r = randomParams.sizeBase * (0.3 + Math.abs(Math.sin(seed * 5 + t)));
+        const color = randomParams.palette[Math.floor((seed*100)%randomParams.palette.length)];
+        fxCtx.beginPath(); fxCtx.arc(x, y, r, 0, Math.PI*2);
+        fxCtx.fillStyle = color; fxCtx.shadowColor = color; fxCtx.shadowBlur = r * 3;
+        fxCtx.fill(); fxCtx.shadowBlur = 0;
+      }
+    }
+
+    initSnow(); initVortex(); initGlitch();
+    drawFx();
+
+    // UI панели эффектов
+    document.getElementById('fxToggleBtn').addEventListener('click', () => {
+      document.getElementById('fxPanel').classList.toggle('open');
+    });
+    document.getElementById('fxOptions').addEventListener('click', (e) => {
+      const opt = e.target.closest('.option-item');
+      if (!opt) return;
+      document.querySelectorAll('#fxOptions .option-item').forEach(o => {
+        o.classList.remove('active'); o.querySelector('.marker').textContent = '○';
+      });
+      opt.classList.add('active'); opt.querySelector('.marker').textContent = '●';
+      setFx(opt.dataset.fx);
+    });
+    document.getElementById('generateRandomBtn').addEventListener('click', generateRandomEffect);
+
+    // Свайпы
+    let touchStartX = 0;
+    wrapper.addEventListener('touchstart', e => { touchStartX = e.changedTouches[0].screenX; }, {passive:true});
+    wrapper.addEventListener('touchend', e => {
+      const diff = touchStartX - e.changedTouches[0].screenX;
+      const currentPage = wrapper.className.includes('page-2') ? 2 : wrapper.className.includes('page-3') ? 3 : 1;
+      if (diff > 40) {
+        if (currentPage === 1) goToPage(2);
+        else if (currentPage === 2) goToPage(3);
+      } else if (diff < -40) {
+        if (currentPage === 3) goToPage(2);
+        else if (currentPage === 2) goToPage(1);
+      }
+    });
+
+    window.addEventListener('load', () => searchInput.focus());
+  </script>
+</body>
+</html>
